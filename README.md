@@ -70,6 +70,21 @@ tokens = split('gfortran -I /include "quoted string"')
 
 Same as `split`, but returns an `type(shlex_token), allocatable, dimension(:)` array.
 
+#### `quoted = sh_quote(s, [force])`
+
+Quote a string so that a POSIX shell reads it as one word, as Python's `shlex.quote`.
+A string made only of safe characters (letters, digits and `@%_-+=:,./`) is returned as it is.
+Anything else is put in single quotes, and each `'` inside becomes `'"'"'`. An empty string becomes `''`.
+If `force = .true.`, the string is quoted even if it is safe.
+
+```fortran
+print *, sh_quote('build')                       ! → build
+print *, sh_quote('/Users/John Smith/my build')  ! → '/Users/John Smith/my build'
+print *, sh_quote("it's $HOME")                  ! → 'it'"'"'s $HOME'
+print *, sh_quote('build', force=.true.)         ! → 'build'
+call execute_command_line('rm -rf ' // sh_quote(dir))
+```
+
 ---
 
 ## 📦 Feature Overview

@@ -56,6 +56,12 @@ module shlex_module
         module procedure mslex_quote
     end interface
 
+    ! Quote a word for a POSIX shell
+    public :: sh_quote
+    interface sh_quote
+        module procedure shlex_quote
+    end interface
+
     ! Turn on verbosity for debugging
     logical, parameter :: DEBUG = .true.
 
@@ -99,6 +105,15 @@ module shlex_module
     character(kind=SCK,len=*), parameter :: META_INSIDE_QUOTES = DOUBLE_QUOTE//'%!'
     character(kind=SCK,len=*), parameter :: META_CHARS         = META_INSIDE_QUOTES//'^&|<>()'
     character(kind=SCK,len=*), parameter :: META_OR_SPACE      = SPACE_CHARS//META_CHARS
+
+    ! Characters a POSIX shell word may hold without quotes (as Python's shlex.quote)
+    character(kind=SCK,len=*), parameter :: SH_SAFE_CHARS = '%+,-./0123456789:=@'// &
+                                                            'ABCDEFGHIJKLMNOPQRSTUVWXYZ_'// &
+                                                            'abcdefghijklmnopqrstuvwxyz'
+
+    ! A single quote within single quotes: close them, add a double-quoted ', reopen them
+    character(kind=SCK,len=*), parameter :: SH_QUOTED_QUOTE = SINGLE_QUOTE//DOUBLE_QUOTE//SINGLE_QUOTE// &
+                                                              DOUBLE_QUOTE//SINGLE_QUOTE
     
     
 
@@ -648,6 +663,51 @@ module shlex_module
         return
 
     end function mslex_quote
+
+    ! Quote a string so that a POSIX shell reads it as one word, as Python's ``shlex.quote``.
+    ! A string of only safe characters is returned as it is; anything else is put in single quotes,
+    ! where nothing is special except the single quote itself, which is written as '"'"'.
+    ! An empty string becomes ''. If ``force`` is .true., the string is quoted even if it is safe.
+    pure function shlex_quote(s,force) result(quoted)
+        character(kind=SCK,len=*), intent(in) :: s
+        logical, optional, intent(in) :: force
+        character(kind=SCK,len=:), allocatable :: quoted
+
+        logical :: always
+        integer :: i,pos,nquotes
+
+        always = .false.
+        if (present(force)) always = force
+
+        if (len(s)<=0) then
+            quoted = SINGLE_QUOTE//SINGLE_QUOTE
+            return
+        elseif (.not.always .and. verify(s,SH_SAFE_CHARS)==0) then
+            quoted = s
+            return
+        end if
+
+        ! Each single quote grows by 4 characters
+        nquotes = 0
+        do i=1,len(s)
+            if (s(i:i)==SINGLE_QUOTE) nquotes = nquotes+1
+        end do
+        allocate(character(kind=SCK,len=len(s)+2+(len(SH_QUOTED_QUOTE)-1)*nquotes) :: quoted)
+
+        quoted(1:1) = SINGLE_QUOTE
+        pos = 1
+        do i=1,len(s)
+            if (s(i:i)==SINGLE_QUOTE) then
+                quoted(pos+1:pos+len(SH_QUOTED_QUOTE)) = SH_QUOTED_QUOTE
+                pos = pos+len(SH_QUOTED_QUOTE)
+            else
+                quoted(pos+1:pos+1) = s(i:i)
+                pos = pos+1
+            end if
+        end do
+        quoted(pos+1:pos+1) = SINGLE_QUOTE
+
+    end function shlex_quote
 
     type(mslex_group) function mslex_scan_stream(this, pattern, error) result(group)
         class(shlex_lexer), intent(inout) :: this
