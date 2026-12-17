@@ -30,7 +30,7 @@ jobs:
           - {os: macos-latest, compiler: flang, version: 23}
           # Windows runs the mslex code on its own platform
           - {os: windows-latest, compiler: gcc, version: 16}
-          - {os: windows-latest, compiler: intel, version: '2026.1'}
+          # Not ifx: fpm cannot link with it on Windows yet (fpm's own CI leaves it out too)
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
