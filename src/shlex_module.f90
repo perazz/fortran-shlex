@@ -50,10 +50,19 @@ module shlex_module
         module procedure mslex_split_error
     end interface
     
-    ! Quote MS Windows commands
+    ! Quote an argument for a POSIX shell (sh_quote) or for MS Windows (ms_quote). Both have the
+    ! shell_quote interface, so that a procedure pointer can pick either one at run time
+    public :: sh_quote
     public :: ms_quote
-    interface ms_quote
-        module procedure mslex_quote
+    public :: shell_quote
+    abstract interface
+        pure function shell_quote(s,for_cmd,force) result(quoted)
+            import :: SCK
+            character(kind=SCK,len=*), intent(in) :: s
+            logical, optional, intent(in) :: for_cmd
+            logical, optional, intent(in) :: force
+            character(kind=SCK,len=:), allocatable :: quoted
+        end function shell_quote
     end interface
 
     ! Turn on verbosity for debugging
@@ -99,6 +108,15 @@ module shlex_module
     character(kind=SCK,len=*), parameter :: META_INSIDE_QUOTES = DOUBLE_QUOTE//'%!'
     character(kind=SCK,len=*), parameter :: META_CHARS         = META_INSIDE_QUOTES//'^&|<>()'
     character(kind=SCK,len=*), parameter :: META_OR_SPACE      = SPACE_CHARS//META_CHARS
+
+    ! Characters a POSIX shell word may hold without quotes (as Python's shlex.quote)
+    character(kind=SCK,len=*), parameter :: SH_SAFE_CHARS = '%+,-./0123456789:=@'// &
+                                                            'ABCDEFGHIJKLMNOPQRSTUVWXYZ_'// &
+                                                            'abcdefghijklmnopqrstuvwxyz'
+
+    ! A single quote within single quotes: close them, add a double-quoted ', reopen them
+    character(kind=SCK,len=*), parameter :: SH_QUOTED_QUOTE = SINGLE_QUOTE//DOUBLE_QUOTE//SINGLE_QUOTE// &
+                                                              DOUBLE_QUOTE//SINGLE_QUOTE
     
     
 
@@ -604,16 +622,20 @@ module shlex_module
     ! If ``for_cmd`` is .true., this will quote the strings so the result will be parsed correctly
     ! by ``cmd.exe`` and then by ``CommandLineToArgvW``.  If false, then this will quote the strings 
     ! so the result will be parsed correctly when passed directly to ``CommandLineToArgvW``.
-    function mslex_quote(s,for_cmd) result(quoted)
-        character(*),      intent(in)  :: s
-        logical, optional, intent(in)  :: for_cmd
-        character(:), allocatable :: quoted
+    ! If ``force`` is .true., a string that needs no quoting is put in double quotes anyway.
+    pure function ms_quote(s,for_cmd,force) result(quoted)
+        character(kind=SCK,len=*), intent(in) :: s
+        logical, optional, intent(in) :: for_cmd
+        logical, optional, intent(in) :: force
+        character(kind=SCK,len=:), allocatable :: quoted
         
-        logical :: cmd
-        character(:), allocatable :: alt
+        logical :: cmd,always
+        character(kind=SCK,len=:), allocatable :: alt
         
         cmd = .true.
         if (present(for_cmd)) cmd = for_cmd
+        always = .false.
+        if (present(force)) always = force
         
         if (len(s)<=0) then 
             quoted = DOUBLE_QUOTE//DOUBLE_QUOTE
@@ -645,9 +667,63 @@ module shlex_module
             end if
         end if        
 
-        return
+        ! Quote a string that came back unchanged; with no meta characters in it,
+        ! the same quotes suit cmd.exe and CommandLineToArgvW
+        if (always .and. len(quoted)==len(s)) then
+            if (quoted==s) quoted = ms_wrap_in_quotes(s)
+        end if
 
-    end function mslex_quote
+    end function ms_quote
+
+    ! Quote a string so that a POSIX shell reads it as one word, as Python's ``shlex.quote``.
+    ! A string of only safe characters is returned as it is; anything else is put in single quotes,
+    ! where nothing is special except the single quote itself, which is written as '"'"'.
+    ! An empty string becomes ''. If ``force`` is .true., the string is quoted even if it is safe.
+    ! ``for_cmd`` has no effect: it is there so that sh_quote and ms_quote share one interface.
+    pure function sh_quote(s,for_cmd,force) result(quoted)
+        character(kind=SCK,len=*), intent(in) :: s
+        logical, optional, intent(in) :: for_cmd
+        logical, optional, intent(in) :: force
+        character(kind=SCK,len=:), allocatable :: quoted
+
+        logical :: always
+        integer :: i,pos,nquotes
+
+        ! A POSIX shell reads the word once: there is no cmd.exe layer to quote for
+        if (present(for_cmd)) continue
+
+        always = .false.
+        if (present(force)) always = force
+
+        if (len(s)<=0) then
+            quoted = SINGLE_QUOTE//SINGLE_QUOTE
+            return
+        elseif (.not.always .and. verify(s,SH_SAFE_CHARS)==0) then
+            quoted = s
+            return
+        end if
+
+        ! Each single quote grows by 4 characters
+        nquotes = 0
+        do i=1,len(s)
+            if (s(i:i)==SINGLE_QUOTE) nquotes = nquotes+1
+        end do
+        allocate(character(kind=SCK,len=len(s)+2+(len(SH_QUOTED_QUOTE)-1)*nquotes) :: quoted)
+
+        quoted(1:1) = SINGLE_QUOTE
+        pos = 1
+        do i=1,len(s)
+            if (s(i:i)==SINGLE_QUOTE) then
+                quoted(pos+1:pos+len(SH_QUOTED_QUOTE)) = SH_QUOTED_QUOTE
+                pos = pos+len(SH_QUOTED_QUOTE)
+            else
+                quoted(pos+1:pos+1) = s(i:i)
+                pos = pos+1
+            end if
+        end do
+        quoted(pos+1:pos+1) = SINGLE_QUOTE
+
+    end function sh_quote
 
     type(mslex_group) function mslex_scan_stream(this, pattern, error) result(group)
         class(shlex_lexer), intent(inout) :: this

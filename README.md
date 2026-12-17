@@ -30,12 +30,15 @@ args = ms_split('"my file.txt" -DVALUE=42', like_cmd=.true., success=ok)
 if (.not.ok) print *, 'mslex error'
 ```
 
-#### `quoted = ms_quote(s, for_cmd)`
+#### `quoted = ms_quote(s, [for_cmd], [force])`
 
 Quote a string so that it is parsed correctly by Windows command-line interpreters.
 
-- If `for_cmd = .true.`, quotes for `cmd.exe`, then `CommandLineToArgvW`.
+- If `for_cmd = .true.` (default), quotes for `cmd.exe`, then `CommandLineToArgvW`.
 - If `for_cmd = .false.`, quotes for direct use with `CommandLineToArgvW`.
+- If `force = .true.`, a string that needs no quoting is put in double quotes anyway.
+
+`ms_quote` has the same interface as the POSIX `sh_quote` below.
 
 ```fortran
 print *, ms_quote('my file.txt')                 ! → "my file.txt"
@@ -69,6 +72,37 @@ tokens = split('gfortran -I /include "quoted string"')
 #### `tokens = shlex(string, [success], [error], [join_spaced], [keep_quotes])`
 
 Same as `split`, but returns an `type(shlex_token), allocatable, dimension(:)` array.
+
+#### `quoted = sh_quote(s, [for_cmd], [force])`
+
+Quote a string so that a POSIX shell reads it as one word, as Python's `shlex.quote`.
+A string made only of safe characters (letters, digits and `@%_-+=:,./`) is returned as it is.
+Anything else is put in single quotes, and each `'` inside becomes `'"'"'`. An empty string becomes `''`.
+If `force = .true.`, the string is quoted even if it is safe.
+`for_cmd` has no effect: it is there so that `sh_quote` and `ms_quote` share one interface.
+
+```fortran
+print *, sh_quote('build')                       ! → build
+print *, sh_quote('/Users/John Smith/my build')  ! → '/Users/John Smith/my build'
+print *, sh_quote("it's $HOME")                  ! → 'it'"'"'s $HOME'
+print *, sh_quote('build', force=.true.)         ! → 'build'
+call execute_command_line('rm -rf ' // sh_quote(dir))
+```
+
+#### `procedure(shell_quote), pointer :: quote`
+
+`sh_quote` and `ms_quote` both have the `shell_quote` interface, so a program can pick the quoting rules once, at run time:
+
+```fortran
+procedure(shell_quote), pointer :: quote
+
+if (is_windows) then
+    quote => ms_quote
+else
+    quote => sh_quote
+end if
+call execute_command_line('cd ' // quote(dir))
+```
 
 ---
 
@@ -104,6 +138,16 @@ tokens = split('"quoted string" unquoted', keep_quotes=.true.)
 ```
 
 Note: if using `join_spaced`, you must also pass `keep_quotes` (both arguments required when either is set).
+
+---
+
+## 🐚 Version 2.1.0 — `sh_quote` for POSIX shells
+
+`sh_quote(s, [for_cmd], [force])` quotes a string for a POSIX shell, following Python's `shlex.quote`. It has the same signature as `ms_quote`, so either one can be called through a `procedure(shell_quote), pointer` (see above).
+
+```fortran
+print *, sh_quote("it's a file")   ! 'it'"'"'s a file'
+```
 
 ---
 
