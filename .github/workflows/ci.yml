@@ -15,28 +15,35 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # ubuntu-latest is ubuntu-26.04, where setup-fortran installs gcc 13 to 16
-          - {os: ubuntu-latest, compiler: gcc, version: 13}
-          - {os: ubuntu-latest, compiler: gcc, version: 14}
-          - {os: ubuntu-latest, compiler: gcc, version: 15}
-          - {os: ubuntu-latest, compiler: gcc, version: 16}
-          - {os: ubuntu-latest, compiler: intel, version: '2024.1'}
-          - {os: ubuntu-latest, compiler: intel, version: '2025.3'}
-          - {os: ubuntu-latest, compiler: intel, version: '2026.1'}
-          - {os: ubuntu-latest, compiler: flang, version: 22}
-          - {os: ubuntu-latest, compiler: flang, version: 23}
-          - {os: macos-latest, compiler: gcc, version: 16}
-          - {os: macos-latest, compiler: flang, version: 23}
+          # ubuntu-latest is ubuntu-26.04
+          - {os: ubuntu-latest, compiler: gfortran, version: '9'}
+          - {os: ubuntu-latest, compiler: gfortran, version: '10'}
+          - {os: ubuntu-latest, compiler: gfortran, version: '11'}
+          - {os: ubuntu-latest, compiler: gfortran, version: '12'}
+          - {os: ubuntu-latest, compiler: gfortran, version: '13'}
+          - {os: ubuntu-latest, compiler: gfortran, version: '14'}
+          - {os: ubuntu-latest, compiler: gfortran, version: '15'}
+          - {os: ubuntu-latest, compiler: gfortran, version: '16'}
+          # Not ifx 2024: fpm's debug profile passes it -check all, which there includes
+          # -check uninit, and MemorySanitizer then fails inside the Intel runtime
+          - {os: ubuntu-latest, compiler: ifx, version: '2025.3'}
+          - {os: ubuntu-latest, compiler: ifx, version: '2026.2'}
+          - {os: ubuntu-latest, compiler: flang, version: '22'}
+          - {os: ubuntu-latest, compiler: flang, version: '23'}
+          # Flang on macOS is Homebrew's rolling release
+          - {os: macos-latest, compiler: gfortran, version: '16'}
+          - {os: macos-latest, compiler: flang, version: 'latest'}
           # Windows runs the mslex code on its own platform
-          - {os: windows-latest, compiler: gcc, version: 16}
-          - {os: windows-latest, compiler: intel, version: '2026.1'}
+          - {os: windows-latest, compiler: gfortran, version: '16'}
+          - {os: windows-latest, compiler: ifx, version: '2026.2'}
+          - {os: windows-latest, compiler: flang, version: '23'}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       # Also sets FPM_FC, FPM_CC and FPM_CXX for fpm
       - name: Setup fortran
-        uses: fortran-lang/setup-fortran@v1.11.3
+        uses: fortran-lang/setup-fortran@v2.0.0-beta.19
         with:
           compiler: ${{ matrix.compiler }}
           version: ${{ matrix.version }}
