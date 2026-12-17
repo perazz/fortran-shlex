@@ -1,51 +1,57 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 jobs:
   build-and-test:
+    name: ${{ matrix.os }}, ${{ matrix.compiler }} ${{ matrix.version }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10 
+    timeout-minutes: 20
     strategy:
+      # A toolchain that fails to install must not cancel the others
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        toolchain: 
-          - {compiler: gcc, version: 9}
-          - {compiler: gcc, version: 10}
-          - {compiler: gcc, version: 11}
-          - {compiler: gcc, version: 12}
-          - {compiler: gcc, version: 13}
-          - {compiler: gcc, version: 14}
-          - {compiler: intel, version: '2023.2'}
-          - {compiler: intel, version: '2024.0'}
-          - {compiler: intel, version: '2025.0'}          
+        include:
+          # ubuntu-latest is ubuntu-26.04, where setup-fortran installs gcc 13 to 16
+          - {os: ubuntu-latest, compiler: gcc, version: 13}
+          - {os: ubuntu-latest, compiler: gcc, version: 14}
+          - {os: ubuntu-latest, compiler: gcc, version: 15}
+          - {os: ubuntu-latest, compiler: gcc, version: 16}
+          # Not ifx 2024: fpm's debug profile passes it -check all, which there includes
+          # -check uninit, and MemorySanitizer then fails inside the Intel runtime
+          - {os: ubuntu-latest, compiler: intel, version: '2025.3'}
+          - {os: ubuntu-latest, compiler: intel, version: '2026.1'}
+          - {os: ubuntu-latest, compiler: flang, version: 22}
+          - {os: ubuntu-latest, compiler: flang, version: 23}
+          - {os: macos-latest, compiler: gcc, version: 16}
+          - {os: macos-latest, compiler: flang, version: 23}
+          # Windows runs the mslex code on its own platform
+          - {os: windows-latest, compiler: gcc, version: 16}
+          # Not ifx: fpm cannot link with it on Windows yet (fpm's own CI leaves it out too)
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
+      # Also sets FPM_FC, FPM_CC and FPM_CXX for fpm
       - name: Setup fortran
-        uses: fortran-lang/setup-fortran@v1.6.3
+        uses: fortran-lang/setup-fortran@v1.11.3
         with:
-          compiler: ${{ matrix.toolchain.compiler }}
-          version: ${{ matrix.toolchain.version }}
+          compiler: ${{ matrix.compiler }}
+          version: ${{ matrix.version }}
 
       - name: Setup fpm
-        uses: fortran-lang/setup-fpm@v7
+        uses: fortran-lang/setup-fpm@v12
         with:
-          fpm-version: 'v0.11.0'      
-
-      - name: Set correct Fortran compiler and library path
-        if: matrix.os == 'macos-latest'
-        run: |
-          echo "FPM_FC=gfortran-${{ matrix.toolchain.version }}" >> $GITHUB_ENV
-          echo "$(brew --prefix gcc)/bin" >> $GITHUB_PATH
-          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix gcc)/lib/gcc/current" >> $GITHUB_ENV
+          fpm-version: 'v0.14.0'
 
       - name: Build
-        run: | 
-          fpm build --profile debug
+        run: fpm build --profile debug
 
-      - name: Run unit tests 
-        run: fpm test
+      - name: Run unit tests
+        run: fpm test --profile debug
 
-
+      - name: Run unit tests (release)
+        run: fpm test --profile release
