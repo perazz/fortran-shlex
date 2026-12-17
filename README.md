@@ -141,6 +141,16 @@ Note: if using `join_spaced`, you must also pass `keep_quotes` (both arguments r
 
 ---
 
+## 🐚 Version 2.1.0 — `sh_quote` for POSIX shells
+
+`sh_quote(s, [for_cmd], [force])` quotes a string for a POSIX shell, following Python's `shlex.quote`. It has the same signature as `ms_quote`, so either one can be called through a `procedure(shell_quote), pointer` (see above).
+
+```fortran
+print *, sh_quote("it's a file")   ! 'it'"'"'s a file'
+```
+
+---
+
 ## 📜 License
 
 This project is licensed under the MIT License:  
